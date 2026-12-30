@@ -1,5 +1,8 @@
 # AvioWeave Sounds
 
+<img src="icon.svg" width="72" height="72" alt="icon" align="right">
+
+
 A sound effects library for AvioWeave: engines, warnings, cabin and ground crew voices, and vehicle detail audio.
 
 Part of the [AvioWeave](https://github.com/avioweave) family.
