@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AvioWeave Sounds</title>
+<link rel="icon" href="../icon.svg">
+<style>
+  :root {
+    --bg: #010B19;
+    --panel: #0a1830;
+    --accent: #00F2F2;
+    --text: #e8f4f6;
+    --muted: #7fa3ad;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 1.5rem 1rem 4rem;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    max-width: 900px;
+    margin: 0 auto 0.25rem;
+  }
+  header img { width: 48px; height: 48px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  p.lede {
+    max-width: 900px;
+    margin: 0.25rem auto 2rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  p.lede a { color: var(--accent); }
+  main { max-width: 900px; margin: 0 auto; }
+  section.category {
+    background: var(--panel);
+    border: 1px solid #16304f;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+  }
+  section.category h2 {
+    font-size: 1.05rem;
+    margin: 0 0 0.75rem;
+    color: var(--accent);
+    letter-spacing: 0.02em;
+  }
+  .entries {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 0.5rem;
+  }
+  button.play {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    background: #0e2038;
+    border: 1px solid #1c3a5e;
+    color: var(--text);
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.88rem;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button.play:hover { background: #122a48; border-color: var(--accent); }
+  button.play:active { background: #163656; }
+  button.play.playing { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  button.play .icon { color: var(--accent); font-size: 0.9rem; flex: none; }
+  #status {
+    max-width: 900px;
+    margin: 0 auto 1.5rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    min-height: 1.2em;
+  }
+  #enable {
+    display: inline-block;
+    background: var(--accent);
+    color: #012;
+    border: none;
+    border-radius: 8px;
+    padding: 0.6rem 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 1.5rem;
+  }
+  footer {
+    max-width: 900px;
+    margin: 2rem auto 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+  footer a { color: var(--accent); }
+  code { background: #0e2038; padding: 0.1rem 0.35rem; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="../icon.svg" alt="">
+  <h1>AvioWeave Sounds</h1>
+</header>
+<p class="lede">
+  A synthesized sound-effects catalog for AvioWeave: engines, warnings, cabin and ground-crew tones,
+  EMS/helicopter, balloon burner, wind, doors, maintenance, and switch/dial/radio clicks. Every sound
+  below is generated live by Web Audio oscillators and filtered noise &mdash; <strong>no sampled audio
+  files are used anywhere in this repo</strong>. Part of the
+  <a href="https://github.com/avioweave" target="_blank" rel="noopener">AvioWeave</a> family, distinct
+  from <a href="https://avioweave.github.io/airwaves/" target="_blank" rel="noopener">Airwaves</a>'
+  in-sim radio stations.
+</p>
+<button id="enable">Enable audio &amp; play a sample</button>
+<div id="status"></div>
+<main id="catalog"></main>
+<footer>
+  Source: <a href="https://github.com/avioweave/sounds" target="_blank" rel="noopener">avioweave/sounds</a>.
+  Synthesis functions in <code>src/engine.js</code> / <code>src/catalog.js</code>; this page loads a vendored
+  copy from <code>docs/vendor/sounds-lib/</code> so it runs with no bundler. MIT licensed.
+</footer>
+<script type="module">
+  import { CATALOG, CATEGORIES } from './vendor/sounds-lib/catalog.js';
+
+  const statusEl = document.getElementById('status');
+  const catalogEl = document.getElementById('catalog');
+  const enableBtn = document.getElementById('enable');
+
+  let audioContext = null;
+
+  function ensureContext() {
+    if (!audioContext) {
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioContext.state === 'suspended') {
+      audioContext.resume();
+    }
+    return audioContext;
+  }
+
+  enableBtn.addEventListener('click', () => {
+    const ctx = ensureContext();
+    statusEl.textContent = `Audio context ready (state: ${ctx.state}). Click any sound below.`;
+    playEntry(CATALOG[0], enableBtn);
+  });
+
+  for (const category of CATEGORIES) {
+    const entries = CATALOG.filter((e) => e.category === category.id);
+    if (entries.length === 0) continue;
+
+    const section = document.createElement('section');
+    section.className = 'category';
+    const h2 = document.createElement('h2');
+    h2.textContent = category.label;
+    section.appendChild(h2);
+
+    const grid = document.createElement('div');
+    grid.className = 'entries';
+
+    for (const entry of entries) {
+      const btn = document.createElement('button');
+      btn.className = 'play';
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = entry.label;
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'icon';
+      iconSpan.textContent = '\u25B6';
+      btn.append(labelSpan, iconSpan);
+      btn.addEventListener('click', () => playEntry(entry, btn));
+      grid.appendChild(btn);
+    }
+
+    section.appendChild(grid);
+    catalogEl.appendChild(section);
+  }
+
+  function playEntry(entry, btn) {
+    const ctx = ensureContext();
+    const startTime = ctx.currentTime + 0.02;
+    const { duration } = entry.build(ctx, ctx.destination, startTime);
+    statusEl.textContent = `Playing "${entry.label}" (${duration.toFixed(2)}s, synthesized live).`;
+    if (btn) {
+      btn.classList.add('playing');
+      setTimeout(() => btn.classList.remove('playing'), Math.min(duration * 1000, 4000));
+    }
+  }
+</script>
+</body>
+</html>

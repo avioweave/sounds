@@ -1,0 +1,18 @@
+{
+  "name": "@avioweave/sounds",
+  "version": "0.1.0",
+  "description": "A synthesized sound-effects library for AvioWeave: engines, warnings, cabin and ground crew voices, and vehicle detail audio. Every sound is generated live with Web Audio oscillators/noise -- no sampled audio files.",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/",
+    "build:demo": "node scripts/build-demo.mjs"
+  }
+}
