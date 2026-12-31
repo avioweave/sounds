@@ -13,6 +13,30 @@
  * `{ nodes, duration }` so callers/tests can inspect what was built.
  */
 
+/** Writes `length` noise samples of the given `kind` into `out`, starting
+ * the colored-noise leaky integrator from `initialLastOut`. Shared by
+ * `createNoiseBuffer` and `createSeamlessNoiseBuffer` so both compute the
+ * same pink/brown filter, just over different spans. Returns the final
+ * `lastOut` state so a caller can continue the sequence across calls. */
+function fillNoiseSamples(out, offset, length, kind, initialLastOut = 0) {
+  let lastOut = initialLastOut;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    let sample;
+    if (kind === 'pink') {
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      sample = lastOut * 3.5;
+    } else if (kind === 'brown') {
+      lastOut = (lastOut + 0.04 * white) / 1.02;
+      sample = lastOut * 6;
+    } else {
+      sample = white;
+    }
+    out[offset + i] = sample;
+  }
+  return lastOut;
+}
+
 /** Generates an in-memory noise buffer. No file I/O -- the samples are
  * computed here with Math.random() each call. */
 export function createNoiseBuffer(ctx, durationSeconds, kind = 'white') {
@@ -20,18 +44,46 @@ export function createNoiseBuffer(ctx, durationSeconds, kind = 'white') {
   const length = Math.max(1, Math.round(durationSeconds * sampleRate));
   const buffer = ctx.createBuffer(1, length, sampleRate);
   const data = buffer.getChannelData(0);
-  let lastOut = 0;
-  for (let i = 0; i < length; i++) {
-    const white = Math.random() * 2 - 1;
-    if (kind === 'pink') {
-      lastOut = (lastOut + 0.02 * white) / 1.02;
-      data[i] = lastOut * 3.5;
-    } else if (kind === 'brown') {
-      lastOut = (lastOut + 0.04 * white) / 1.02;
-      data[i] = lastOut * 6;
-    } else {
-      data[i] = white;
-    }
+  fillNoiseSamples(data, 0, length, kind, 0);
+  return buffer;
+}
+
+/**
+ * Generates an in-memory noise buffer meant to be played with
+ * `source.loop = true`, with the wrap-around seam smoothed so looping it
+ * doesn't produce an audible click/pop. Plain `createNoiseBuffer` restarts
+ * its colored-noise filter state (`lastOut = 0`) at the top of every buffer
+ * but the filter has drifted far from zero by the end -- the sample right
+ * before the loop point and the sample right after it (sample 0 again) can
+ * differ by most of the buffer's dynamic range, which is exactly a click.
+ *
+ * Fix: render `length + crossfadeLength` samples (continuing the SAME
+ * filter state past the nominal end), then equal-power-ish linear-blend
+ * those extra "what would come next" samples into the head of the buffer.
+ * The result: sample[0] is a blend of the original head and the actual
+ * continuation after sample[length-1], so the transition at the loop
+ * boundary is smooth instead of a hard discontinuity.
+ */
+export function createSeamlessNoiseBuffer(ctx, durationSeconds, kind = 'white', options = {}) {
+  const sampleRate = ctx.sampleRate || 44100;
+  const length = Math.max(1, Math.round(durationSeconds * sampleRate));
+  const { crossfadeSeconds = Math.min(0.05, durationSeconds / 4) } = options;
+  const crossfadeLength = Math.max(1, Math.min(Math.round(crossfadeSeconds * sampleRate), Math.floor(length / 2)));
+
+  const raw = new Float32Array(length + crossfadeLength);
+  fillNoiseSamples(raw, 0, length + crossfadeLength, kind, 0);
+
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = raw[i];
+  for (let i = 0; i < crossfadeLength; i++) {
+    // f runs 0 -> 1 across the crossfade window: near the very start of the
+    // buffer we lean on the head's own value, and by the end of the window
+    // we're fully using the "continuation" sample so the true tail
+    // (data[length-1]) flows into it with no jump.
+    const f = i / crossfadeLength;
+    const continuation = raw[length + i];
+    data[i] = data[i] * f + continuation * (1 - f);
   }
   return buffer;
 }
@@ -160,6 +212,47 @@ export function filteredNoiseLoop(ctx, destination, options = {}) {
   source.stop(startTime + duration + 0.02);
 
   return { nodes: [source, filter, gainNode], duration };
+}
+
+/** A genuinely continuous filtered-noise bed, for the ambient soundscape
+ * mixer (see `src/soundscape.js`). Unlike `filteredNoiseLoop`, this never
+ * schedules a `stop()` -- the source keeps looping until the caller
+ * explicitly stops it (or the AudioContext closes), and it uses
+ * `createSeamlessNoiseBuffer` so the loop point doesn't click. Volume is
+ * controlled purely through the returned `gainNode`'s gain param, which is
+ * how the mixer crossfades layers in/out without retriggering the source. */
+export function seamlessNoiseLoop(ctx, destination, options = {}) {
+  const {
+    startTime = ctx.currentTime,
+    filterType = 'lowpass',
+    filterFrequency = 400,
+    filterQ = 0.7,
+    gain = 0.3,
+    noiseKind = 'pink',
+    loopBufferSeconds = 2,
+    crossfadeSeconds = 0.08,
+    fadeIn = 0.6,
+  } = options;
+
+  const buffer = createSeamlessNoiseBuffer(ctx, loopBufferSeconds, noiseKind, { crossfadeSeconds });
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(filterFrequency, startTime);
+  if (filter.Q) filter.Q.setValueAtTime(filterQ, startTime);
+
+  const gainNode = ctx.createGain();
+  gainNode.gain.setValueAtTime(0.0001, startTime);
+  gainNode.gain.linearRampToValueAtTime(gain, startTime + fadeIn);
+
+  connect(source, filter, gainNode, destination);
+  source.start(startTime);
+  // Deliberately no source.stop() call -- see function doc above.
+
+  return { nodes: [source, filter, gainNode], duration: Infinity, sourceNode: source, gainNode };
 }
 
 /** A low rumbling engine tone: sawtooth oscillator through a lowpass filter,

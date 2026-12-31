@@ -118,6 +118,19 @@
   from <a href="https://avioweave.github.io/airwaves/" target="_blank" rel="noopener">Airwaves</a>'
   in-sim radio stations.
 </p>
+<section class="category" id="soundscape">
+  <h2>Ambient soundscape mixer</h2>
+  <p style="color:var(--muted); margin: 0 0 0.9rem; line-height:1.5; font-size:0.9rem;">
+    Continuous, crossfading environmental beds (wind, crowd, birds, water, midway bleed) built on the
+    same <code>src/engine.js</code> synthesis primitives as the catalog above &mdash; see
+    <code>src/soundscape.js</code>. Pick a zone preset; switching zones ramps the new zone's layers in
+    and the old zone's layers out over a few seconds, without retriggering any already-running layer, so
+    you can actually hear the crossfade rather than a hard cut.
+  </p>
+  <div class="entries" id="zone-buttons"></div>
+  <div id="soundscape-status" style="margin-top:0.75rem; color:var(--muted); font-size:0.85rem; min-height:1.2em;"></div>
+  <button id="soundscape-stop" class="play" style="margin-top:0.5rem; max-width:160px;">Stop soundscape</button>
+</section>
 <button id="enable">Enable audio &amp; play a sample</button>
 <div id="status"></div>
 <main id="catalog"></main>
@@ -128,6 +141,7 @@
 </footer>
 <script type="module">
   import { CATALOG, CATEGORIES } from './vendor/sounds-lib/catalog.js';
+  import { ZONES, SoundscapeMixer } from './vendor/sounds-lib/soundscape.js';
 
   const statusEl = document.getElementById('status');
   const catalogEl = document.getElementById('catalog');
@@ -149,6 +163,46 @@
     const ctx = ensureContext();
     statusEl.textContent = `Audio context ready (state: ${ctx.state}). Click any sound below.`;
     playEntry(CATALOG[0], enableBtn);
+  });
+
+  // -- Ambient soundscape mixer: zone preset buttons + crossfade -----------
+  const zoneButtonsEl = document.getElementById('zone-buttons');
+  const soundscapeStatusEl = document.getElementById('soundscape-status');
+  const soundscapeStopBtn = document.getElementById('soundscape-stop');
+  let mixer = null;
+  const zoneButtons = new Map();
+
+  function ensureMixer() {
+    const ctx = ensureContext();
+    if (!mixer) mixer = new SoundscapeMixer(ctx, ctx.destination, { rampTime: 3 });
+    return mixer;
+  }
+
+  for (const zone of ZONES) {
+    const btn = document.createElement('button');
+    btn.className = 'play';
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = zone.label;
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'icon';
+    iconSpan.textContent = '\u25B6';
+    btn.append(labelSpan, iconSpan);
+    btn.addEventListener('click', () => {
+      const m = ensureMixer();
+      const layerList = Object.keys(zone.layers).join(', ');
+      m.setZone(zone.id);
+      for (const [id, b] of zoneButtons) b.classList.toggle('playing', id === zone.id);
+      soundscapeStatusEl.textContent =
+        `Crossfading to "${zone.label}" over ${m.rampTime}s (layers: ${layerList}).`;
+    });
+    zoneButtons.set(zone.id, btn);
+    zoneButtonsEl.appendChild(btn);
+  }
+
+  soundscapeStopBtn.addEventListener('click', () => {
+    if (mixer) mixer.stopAll();
+    for (const b of zoneButtons.values()) b.classList.remove('playing');
+    soundscapeStatusEl.textContent = 'Soundscape stopped.';
   });
 
   for (const category of CATEGORIES) {

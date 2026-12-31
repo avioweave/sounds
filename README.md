@@ -46,6 +46,38 @@ entry.build(ctx, ctx.destination, ctx.currentTime);
 
 Try every sound in the browser at the [live demo](https://avioweave.github.io/sounds/).
 
+## Ambient soundscape mixer
+`src/soundscape.js` adds continuous, crossfading **environmental ambiance** -- wind, distant crowd
+murmur, birds, water, midway music bleed -- built on the same `engine.js` synthesis primitives
+(`seamlessNoiseLoop`/`createSeamlessNoiseBuffer`), not a second audio engine. Checked
+[sound-forge](https://github.com/avioweave/sound-forge) (one-shot parametric synth, no continuous-bed
+or crossfade concept) and [airwaves](https://github.com/avioweave/airwaves) (music stations + a
+voice-over ducking envelope) first -- neither already solves layering/crossfade, so this is new, though
+the crossfade math echoes airwaves' `duckGainAt` linear-ramp shape.
+
+- **Layers** (`LAYERS`): named continuous beds (`wind-light`, `wind-gusty`, `crowd-distant`,
+  `birds-daytime`, `water-flowing`, `midway-music-bleed`, `barker-voice`), each a seamlessly-looping
+  filtered-noise texture -- no click at the loop point (see `createSeamlessNoiseBuffer`'s crossfaded
+  wrap-around).
+- **Mixer** (`SoundscapeMixer`): `setLayer(name, weight)` smoothly ramps a layer's gain in/out without
+  ever retriggering its source, so a consumer can blend conditions (e.g. calm -> gusty wind) with no
+  audible restart.
+- **Zone presets** (`ZONES`): `carnival-midway` (crowd + midway music bleed + barker voice) and
+  `forest-trail` (wind + birds + water) as two working examples -- not an exhaustive catalog yet.
+
+```js
+import { SoundscapeMixer } from '@avioweave/sounds';
+
+const ctx = new AudioContext();
+const mixer = new SoundscapeMixer(ctx, ctx.destination, { rampTime: 3 });
+mixer.setZone('forest-trail');       // fades the forest layers in
+// ... later ...
+mixer.setZone('carnival-midway');    // crossfades: forest out, carnival in, same 3s window
+```
+
+Hear it live at the [demo's "Ambient soundscape mixer" section](https://avioweave.github.io/sounds/) --
+pick a zone preset and switch between them to hear the crossfade.
+
 ### Scope vs. siblings
 This repo is a sound-*effects* library (engines, switches, warnings, ambient wind/rotor/burner loops).
 It is distinct from [Airwaves](https://github.com/avioweave/airwaves) (in-sim music radio stations)
@@ -54,6 +86,16 @@ neither of those is duplicated here.
 
 ### Development
 ```sh
-npm test          # node --test, 19 cases covering engine.js + catalog.js
+npm test          # node --test, 39 cases covering engine.js + catalog.js + soundscape.js
 npm run build:demo  # re-vendor src/ into docs/vendor/sounds-lib/ for the Pages demo
 ```
+
+Browser smoke test (requires `npx playwright install chromium` once, and `docs/` served over http,
+e.g. `python3 -m http.server 8943 -d docs`):
+```sh
+node scripts/playwright-audio-smoke.mjs http://localhost:8943/
+```
+Exercises the live demo's "Ambient soundscape mixer" section in a real Chromium `AudioContext`:
+clicks both zone presets (confirming the crossfade status text and "now playing" indicator), confirms
+`ZONES` loads correctly as an ES module in-page, and confirms Stop clears playback -- catching any
+Pages-root/import-path regression that unit tests (which never load the actual HTML) can't see.
